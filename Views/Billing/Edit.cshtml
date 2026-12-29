@@ -14,6 +14,8 @@
         <div class="card-body">
             <form asp-action="Edit" method="post">
                 <input type="hidden" asp-for="Id" />
+                <input type="hidden" asp-for="MedicalRecordId" />
+                <input type="hidden" asp-for="PatientId" />
 
                 <div class="mb-3">
                     <label class="form-label fw-bold">Tên bệnh nhân</label>

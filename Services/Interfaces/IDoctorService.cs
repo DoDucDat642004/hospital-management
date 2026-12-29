@@ -15,12 +15,10 @@ namespace HospitalManagement.Services.Interfaces
         Task UpdateDoctorAsync(DoctorViewModel model);
         Task DeleteDoctorAsync(int id);
         Task AddDoctorScheduleAsync(DoctorScheduleViewModel model);
-        Task<DoctorScheduleViewModel> GetScheduleByIdAsync(int id);
+        Task<DoctorScheduleViewModel?> GetScheduleByIdAsync(int id);
         Task<int> DeleteDoctorScheduleAsync(int id);
         Task<IEnumerable<DoctorScheduleViewModel>> GetDoctorSchedulesAsync(int doctorId);
         Task UpdateDoctorScheduleAsync(DoctorScheduleViewModel model);
         Task<List<DoctorViewModel>> GetAvailableDoctorsAsync(DateTime date, TimeSpan time);
-        // Task<IEnumerable<DoctorViewModel>> GetPaginatedDoctorsAsync(int pageNumber, int pageSize);
-
     }
 }

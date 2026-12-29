@@ -60,7 +60,6 @@ namespace HospitalManagement.Services
         public async Task DeleteAsync(int id)
         {
             var s = await _repo.GetByIdAsync(id);
-            // await _repo.DeleteAsync(s);
             s.IsActive = false;
             await _repo.SaveAsync();
         }

@@ -5,8 +5,18 @@ using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
 namespace HospitalManagement.Models.ViewModels
 {
+    public sealed class PaymentInput
+    {
+        public int Id { get; set; }
+        public decimal? PaidAmount { get; set; }
+        public decimal? DueAmount { get; set; }
+        public decimal PaymentAmount { get; set; }
+        public string PaymentMethod { get; set; } = "";
+    }
+
     public class BillViewModel
     {
+        public decimal? PaymentAmount { get; set; }
         public int Id { get; set; }
         public int PatientId { get; set; }
         public string PatientName { get; set; }

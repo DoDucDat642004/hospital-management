@@ -53,21 +53,7 @@ namespace HospitalManagement.Controllers
             return View("Index", pagedList);
         }
 
-        // public async Task<IActionResult> Index(string? keyword, int? page)
-        // {
-        //     int pageNumber = page ?? 1;
-        //     int pageSize = 5;
 
-        //     var doctors = await _doctorService.GetAllDoctorsAsync();
-
-        //     if (!string.IsNullOrWhiteSpace(keyword))
-        //         doctors = doctors.Where(d => d.FullName.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        //     var pagedList = doctors.ToPagedList(pageNumber, pageSize);
-        //     ViewBag.Keyword = keyword;
-
-        //     return View(pagedList);
-        // }
 
         [Authorize(Roles = "Admin,Staff")]
         [HttpGet("Doctors/Index/{departmentId}")]
@@ -113,17 +99,6 @@ namespace HospitalManagement.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Create(DoctorViewModel model)
         {
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             if (!ModelState.IsValid)
             {
                 ViewBag.Departments = await _departmentService.GetAllDepartmentsAsync();
@@ -180,17 +155,6 @@ namespace HospitalManagement.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Edit(DoctorViewModel model)
         {
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             if (!ModelState.IsValid)
             {
                 ViewBag.Departments = await _departmentService.GetAllDepartmentsAsync();

@@ -49,13 +49,10 @@ namespace HospitalManagement.Controllers
         }
 
         [HttpGet]
-
         public async Task<IActionResult> Create(int? departmentId)
         {
-            // ViewBag.Departments = await _departmentService.GetAllDepartmentsAsync();
             ViewBag.DepartmentList = new SelectList(await _departmentService.GetAllDepartmentsAsync(), "Id", "Name");
             ViewBag.StaffUsers = await _accountService.GetAvailableStaffUsersAsync();
-            // return View(new StaffCreateViewModel { DepartmentId = departmentId });
             return View(new StaffCreateViewModel { DepartmentId = departmentId ?? 0 });
         }
 
@@ -65,22 +62,10 @@ namespace HospitalManagement.Controllers
         {
             if (!ModelState.IsValid)
             {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
+                ViewBag.DepartmentList = new SelectList(await _departmentService.GetAllDepartmentsAsync(), "Id", "Name");
+                ViewBag.StaffUsers = await _accountService.GetAvailableStaffUsersAsync();
+                return View(model);
             }
-            // if (!ModelState.IsValid)
-            // {
-            //     // ViewBag.Departments = await _departmentService.GetAllDepartmentsAsync();
-            //     ViewBag.DepartmentList = new SelectList(await _departmentService.GetAllDepartmentsAsync(), "Id", "Name");
-            //     ViewBag.StaffUsers = await _accountService.GetAvailableStaffUsersAsync();
-            //     return View(model);
-            // }
 
             var user = await _accountService.FindByEmailAsync(model.Email);
             if (user == null)

@@ -55,8 +55,6 @@ namespace HospitalManagement.Controllers
             var staff = await _staffService.GetStaffByIdAsync(staffId);
             if (staff == null) return NotFound();
 
-            Console.WriteLine("OKKKKKKKKKKKKKKK " + staff.FirstName + " " + staff.LastName);
-
             var model = new StaffPayrollViewModel
             {
                 StaffId = staff.Id,
@@ -143,17 +141,6 @@ namespace HospitalManagement.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(StaffPayrollViewModel model)
         {
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             if (!ModelState.IsValid) return View(model);
             await _staffPayrollService.UpdateAsync(model);
             return RedirectToAction("Index", new { staffId = model.StaffId });

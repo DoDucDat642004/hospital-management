@@ -65,7 +65,6 @@ namespace HospitalManagement.Services
         public async Task DeleteDepartmentAsync(int id)
         {
             var dept = await _departmentRepository.GetByIdAsync(id);
-            // await _departmentRepository.DeleteAsync(dept);
             dept.IsActive = false;
             await _departmentRepository.SaveAsync();
         }

@@ -48,17 +48,6 @@ namespace HospitalManagement.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(DepartmentViewModels model)
         {
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             if (ModelState.IsValid)
             {
                 await _departmentService.CreateDepartmentAsync(model, null);

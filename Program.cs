@@ -27,41 +27,20 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 .AddEntityFrameworkStores<ApplicationDbContext>()
 .AddDefaultTokenProviders();
 
-// Google external login
-builder.Services.AddAuthentication(options =>
+// Optional Google external login (preserve Identity application cookie as default scheme & challenge)
+var googleAuthSection = builder.Configuration.GetSection("Authentication:Google");
+var googleClientId = googleAuthSection["ClientId"];
+var googleClientSecret = googleAuthSection["ClientSecret"];
+if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(googleClientSecret))
 {
-    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = GoogleDefaults.AuthenticationScheme;
-})
-.AddGoogle(googleOptions =>
-{
-    IConfigurationSection googleAuthNSection =
-        builder.Configuration.GetSection("Authentication:Google");
-
-    googleOptions.ClientId = googleAuthNSection["ClientId"];
-    googleOptions.ClientSecret = googleAuthNSection["ClientSecret"];
-    googleOptions.ClaimActions.MapJsonKey("urn:google:picture", "picture", "url");
-})
-.AddCookie(options =>
-{
-    options.LoginPath = "/Account/Login";
-    options.AccessDeniedPath = ""; 
-    options.Events = new CookieAuthenticationEvents
-    {
-        OnRedirectToAccessDenied = context =>
+    builder.Services.AddAuthentication()
+        .AddGoogle(googleOptions =>
         {
-            if (context.Request.Headers["X-Requested-With"] == "XMLHttpRequest")
-            {
-                context.Response.StatusCode = 403;
-                context.Response.ContentType = "application/json";
-                return context.Response.WriteAsync("{\"message\":\"Bạn không có quyền truy cập.\"}");
-            }
-
-            context.Response.Redirect("/Home/Index?accessDenied=true");
-            return Task.CompletedTask;
-        }
-    };
-});
+            googleOptions.ClientId = googleClientId;
+            googleOptions.ClientSecret = googleClientSecret;
+            googleOptions.ClaimActions.MapJsonKey("urn:google:picture", "picture", "url");
+        });
+}
 
 
 // Authorization policies
@@ -245,7 +224,9 @@ using (var scope = app.Services.CreateScope())
     var services = scope.ServiceProvider;
     try
     {
-        await DbInitializer.Initialize(services);
+        var seedDemoAccounts = app.Environment.IsDevelopment() ||
+            builder.Configuration.GetValue<bool>("SeedDemoData");
+        await DbInitializer.Initialize(services, seedDemoAccounts);
     }
     catch (Exception ex)
     {

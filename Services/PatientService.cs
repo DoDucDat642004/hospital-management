@@ -181,7 +181,6 @@ namespace HospitalManagement.Services
 
         public async Task DeletePatientAsync(int id)
         {
-            // await _patientRepository.DeleteAsync(id);
             var p = await _patientRepository.GetByIdAsync(id);
             p.IsActive = false;
             await _patientRepository.SaveAsync();

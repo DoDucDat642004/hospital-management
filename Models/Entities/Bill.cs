@@ -18,12 +18,15 @@ namespace HospitalManagement.Models.Entities
         [Required]
         public DateTime BillDate { get; set; }
 
+        [ConcurrencyCheck]
         public decimal TotalAmount { get; set; }
 
+        [ConcurrencyCheck]
         public decimal PaidAmount { get; set; }
 
         public decimal DueAmount { get; set; }
 
+        [ConcurrencyCheck]
         public decimal InsuranceCoverage { get; set; }
 
         [StringLength(20)]

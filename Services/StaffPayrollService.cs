@@ -83,7 +83,7 @@ namespace HospitalManagement.Services
 
         public Task<IEnumerable<StaffPayrollViewModel>> GetByStaffIdAsync(int staffId)
         {
-            throw new NotImplementedException();
+            return GetAllByStaffIdAsync(staffId);
         }
 
         public async Task UpdateAsync(StaffPayrollViewModel model)

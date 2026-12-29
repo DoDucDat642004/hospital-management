@@ -51,7 +51,7 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            const errorMessage = `@Html.Raw(@TempData["ErrorMessage"]?.ToString().Replace("`", "\\`"))`;;
+            const errorMessage = @Json.Serialize(TempData["ErrorMessage"]?.ToString() ?? string.Empty);
             if (errorMessage) {
                 Swal.fire({
                     icon: 'error',

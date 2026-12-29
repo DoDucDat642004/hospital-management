@@ -116,7 +116,6 @@ namespace HospitalManagement.Controllers
             if (!ModelState.IsValid)
                 return View(model);
 
-            // await _billingService.CreateBillAsync(model, model.MedicalRecordId);
             await _billingService.AddBillWithEncryptionAsync(model);
             return RedirectToAction("ListMedicalRecord", new { patientId = model.PatientId });
         }
@@ -132,34 +131,47 @@ namespace HospitalManagement.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Pay(BillViewModel model)
+        public async Task<IActionResult> Pay(PaymentInput model)
         {
-            if (model.PaidAmount <= 0)
-            {
-                ModelState.AddModelError("PaidAmount", "Số tiền thanh toán phải lớn hơn 0.");
-                return View(model);
-            }
-
             var current = await _billingService.GetBillByIdAsync(model.Id);
             if (current == null) return NotFound();
 
-            if (current.PaymentStatus == "Paid")
+            if (current.DueAmount <= 0m || current.PaymentStatus == "Paid")
             {
                 TempData["Error"] = "Hóa đơn đã được thanh toán đầy đủ.";
-                return RedirectToAction("Pay", new { id = model.Id });
+                return RedirectToAction(nameof(Pay), new { id = current.Id });
             }
 
-            if (model.PaidAmount > current.DueAmount)
+            if (model.PaidAmount != current.PaidAmount || model.DueAmount != current.DueAmount)
             {
-                TempData["Error"] = $"Số tiền vượt quá số còn lại ({current.DueAmount:C})";
-                ModelState.AddModelError("PaidAmount", $"Số tiền vượt quá số còn lại ({current.DueAmount:C})");
-                return View(model);
+                TempData["Error"] = "Hóa đơn đã thay đổi. Kiểm tra số dư trước khi tiếp tục.";
+                return RedirectToAction(nameof(Pay), new { id = current.Id });
             }
 
-            await _billingService.ApplyPaymentAsync(model.Id, model.PaidAmount, model.PaymentMethod);
+            if (model.PaymentAmount <= 0m || model.PaymentAmount > current.DueAmount ||
+                decimal.Round(model.PaymentAmount, 2) != model.PaymentAmount)
+            {
+                ModelState.AddModelError(nameof(model.PaymentAmount),
+                    $"Nhập số tiền lớn hơn 0, không quá {current.DueAmount:C} và tối đa hai chữ số thập phân.");
+            }
+            if (model.PaymentMethod is not ("Cash" or "Card" or "Bank Transfer"))
+            {
+                ModelState.AddModelError(nameof(model.PaymentMethod), "Phương thức thanh toán không hợp lệ.");
+            }
+            if (!ModelState.IsValid) return View("Pay", current);
+
+            try
+            {
+                await _billingService.ApplyPaymentAsync(current.Id, model.PaymentAmount, model.PaymentMethod);
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+            {
+                TempData["Error"] = "Hóa đơn đã thay đổi. Kiểm tra số dư trước khi tiếp tục.";
+                return RedirectToAction(nameof(Pay), new { id = current.Id });
+            }
 
             TempData["Success"] = "Thanh toán thành công.";
-            return RedirectToAction("Bill", new { medicalRecordId = model.MedicalRecordId });
+            return RedirectToAction(nameof(Bill), new { medicalRecordId = current.MedicalRecordId });
         }
 
         public async Task<IActionResult> Edit(int id)
@@ -178,8 +190,17 @@ namespace HospitalManagement.Controllers
         {
             if (ModelState.IsValid)
             {
-                await _billingService.UpdateBillAsync(model);
-                return RedirectToAction(nameof(Bill), new { id = model.Id });
+                try
+                {
+                    await _billingService.UpdateBillAsync(model);
+                }
+                catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+                {
+                    TempData["Error"] = "Hóa đơn đã thay đổi. Kiểm tra số dư trước khi tiếp tục.";
+                    return RedirectToAction(nameof(Edit), new { id = model.Id });
+                }
+                var updatedBill = await _billingService.GetBillByIdAsync(model.Id);
+                return RedirectToAction(nameof(Bill), new { medicalRecordId = updatedBill?.MedicalRecordId ?? model.MedicalRecordId });
             }
             return View(model);
         }

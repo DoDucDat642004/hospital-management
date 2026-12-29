@@ -64,7 +64,7 @@
 
 @section Scripts {
     <script>
-        var medications = @Html.Raw(JsonSerializer.Serialize(Model.AvailableMedications));
+        var medications = @Json.Serialize(Model.AvailableMedications);
         var rowIndex = @Model.Items.Count;
 
         function addRow() {

@@ -118,7 +118,6 @@ namespace HospitalManagement.Services
         public async Task DeleteAppointmentAsync(int id)
         {
             var a = await _appointmentRepo.GetByIdAsync(id);
-            // await _appointmentRepo.DeleteAsync(a);
             a.IsActive = false;
             await _appointmentRepo.SaveAsync();
         }
@@ -132,19 +131,47 @@ namespace HospitalManagement.Services
             return existing.Any(a => a.MedicalRecord == null || a.MedicalRecord.Bill == null || a.MedicalRecord.Bill.PaymentStatus != "Paid");
         }
 
-        public Task<IEnumerable<AppointmentViewModels>> GetAppointmentsByDoctorAsync(int doctorId)
+        private static AppointmentViewModels MapAppointment(Appointment a) => new AppointmentViewModels
         {
-            throw new NotImplementedException();
+            Id = a.Id,
+            DoctorId = a.DoctorId,
+            DoctorName = $"{a.Doctor?.FirstName} {a.Doctor?.LastName}".Trim(),
+            PatientId = a.PatientId,
+            PatientName = $"{a.Patient?.FirstName} {a.Patient?.LastName}".Trim(),
+            AppointmentDate = a.AppointmentDate,
+            AppointmentTime = a.AppointmentTime,
+            Reason = a.Reason,
+            Notes = a.Notes,
+            Status = a.Status,
+            HasMedicalRecord = a.MedicalRecord != null
+        };
+
+        public async Task<IEnumerable<AppointmentViewModels>> GetAppointmentsByDoctorAsync(int doctorId)
+        {
+            var list = await _appointmentRepo.GetAsync(
+                a => a.IsActive && a.DoctorId == doctorId,
+                null,
+                "Doctor,Patient,MedicalRecord");
+            return list.Select(MapAppointment).ToList();
         }
 
-        public Task<IEnumerable<AppointmentViewModels>> GetAppointmentsByPatientAsync(int patientId)
+        public async Task<IEnumerable<AppointmentViewModels>> GetAppointmentsByPatientAsync(int patientId)
         {
-            throw new NotImplementedException();
+            var list = await _appointmentRepo.GetAsync(
+                a => a.IsActive && a.PatientId == patientId,
+                null,
+                "Doctor,Patient,MedicalRecord");
+            return list.Select(MapAppointment).ToList();
         }
 
-        public Task<IEnumerable<AppointmentViewModels>> GetAppointmentsByDateAsync(DateTime date)
+        public async Task<IEnumerable<AppointmentViewModels>> GetAppointmentsByDateAsync(DateTime date)
         {
-            throw new NotImplementedException();
+            var targetDate = date.Date;
+            var list = await _appointmentRepo.GetAsync(
+                a => a.IsActive && a.AppointmentDate.Date == targetDate,
+                null,
+                "Doctor,Patient,MedicalRecord");
+            return list.Select(MapAppointment).ToList();
         }
     }
 

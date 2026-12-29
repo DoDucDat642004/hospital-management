@@ -3,19 +3,16 @@ using HospitalManagement.Models.Entities;
 using HospitalManagement.Models.ViewModels;
 using HospitalManagement.Services.Interfaces;
 using HospitalManagement.Data.Repositories;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using HospitalManagement.Data;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
-using Microsoft.Data.SqlClient;
 
 namespace HospitalManagement.Services
 {
     public class BillingService : IBillingService
     {
+        public const decimal DefaultInsuranceCoverage = 0.8m;
+
         private readonly ApplicationDbContext _context;
         private readonly IRepository<Bill> _billRepo;
         private readonly IRepository<BillItem> _billItemRepo;
@@ -54,24 +51,50 @@ namespace HospitalManagement.Services
             _httpContextAccessor = httpContextAccessor;
         }
 
+        private static decimal NormalizeCoverage(decimal coverage)
+        {
+            if (coverage < 0m || coverage > 1m)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(coverage),
+                    "Tỷ lệ bảo hiểm y tế phải nằm trong khoảng từ 0 đến 1.");
+            }
+            return coverage;
+        }
+
+        private static decimal ComputeNetPayable(decimal totalAmount, decimal insuranceCoverage)
+        {
+            return Math.Round(totalAmount * (1m - insuranceCoverage), 2);
+        }
+
+        private static string ResolvePaymentStatus(decimal paidAmount, decimal dueAmount)
+        {
+            if (paidAmount <= 0m) return "Unpaid";
+            return dueAmount > 0m ? "Partial" : "Paid";
+        }
+
         public async Task<int> CreateBillAsync(BillCreateViewModel model, int medicalRecordId)
         {
             var record = await _medicalRecordRepo.GetByIdAsync(medicalRecordId);
             if (record == null)
-                throw new Exception($"Không tìm thấy hồ sơ bệnh án với ID = {medicalRecordId}");
+            {
+                throw new InvalidOperationException($"Không tìm thấy hồ sơ bệnh án với ID = {medicalRecordId}");
+            }
+
+            var coverage = NormalizeCoverage(model.HasInsurance ? model.InsuranceCoverage : 0m);
 
             var bill = new Bill
             {
                 PatientId = model.PatientId,
                 MedicalRecordId = medicalRecordId,
                 BillDate = DateTime.Now,
-                InsuranceCoverage = model.InsuranceCoverage,
+                InsuranceCoverage = coverage,
                 PaymentStatus = "Unpaid",
                 PaymentMethod = "Unknown",
                 BillItems = new List<BillItem>()
             };
 
-            foreach (var item in model.Items)
+            foreach (var item in model.Items ?? Enumerable.Empty<BillItemCreateViewModel>())
             {
                 var subtotal = item.UnitPrice * item.Quantity;
                 bill.BillItems.Add(new BillItem
@@ -85,7 +108,7 @@ namespace HospitalManagement.Services
             }
 
             bill.TotalAmount = bill.BillItems.Sum(i => i.Subtotal);
-            bill.DueAmount = bill.TotalAmount * (1 - bill.InsuranceCoverage);
+            bill.DueAmount = ComputeNetPayable(bill.TotalAmount, bill.InsuranceCoverage);
 
             await _billRepo.AddAsync(bill);
             await _billRepo.SaveAsync();
@@ -97,33 +120,42 @@ namespace HospitalManagement.Services
             return bill.Id;
         }
 
+        public Task<int> CreateBillAsync(BillCreateViewModel model)
+        {
+            return CreateBillAsync(model, model.MedicalRecordId);
+        }
 
         public async Task UpdateBillAsync(BillViewModel model)
         {
             var bill = await _billRepo.GetByIdAsync(model.Id);
-            if (bill == null) throw new Exception("Bill not found");
+            if (bill == null) throw new InvalidOperationException("Bill not found");
 
-            bill.InsuranceCoverage = model.InsuranceCoverage;
-            bill.DueAmount = bill.TotalAmount * (1 - bill.InsuranceCoverage);
+            // Edit may be submitted from an old tab. Only Pay records a receipt.
+            if (model.PaidAmount != bill.PaidAmount ||
+                model.InsuranceCoverage != bill.InsuranceCoverage)
+            {
+                throw new DbUpdateConcurrencyException("Hóa đơn đã thay đổi. Vui lòng tải lại.");
+            }
+            var netPayable = ComputeNetPayable(bill.TotalAmount, bill.InsuranceCoverage);
+            bill.DueAmount = Math.Max(0m, netPayable - bill.PaidAmount);
+            bill.PaymentStatus = ResolvePaymentStatus(bill.PaidAmount, bill.DueAmount);
 
-            var newPaid = model.PaidAmount;
-            var maxAllowable = bill.TotalAmount - bill.PaidAmount;
-
-            if (newPaid > maxAllowable)
-                throw new Exception($"Số tiền thanh toán vượt quá còn lại: {maxAllowable}");
-
-            bill.PaidAmount += newPaid;
-            bill.DueAmount = bill.TotalAmount - bill.PaidAmount;
-            bill.PaymentMethod = model.PaymentMethod;
-
-            bill.PaymentStatus = bill.PaidAmount == 0 ? "Unpaid" :
-                                 bill.PaidAmount < bill.TotalAmount ? "Partial" : "Paid";
+            if (bill.PaymentStatus == "Paid")
+            {
+                await MarkAppointmentPaidAsync(bill.MedicalRecordId);
+            }
 
             await _billRepo.UpdateAsync(bill);
             await _billRepo.SaveAsync();
         }
 
-        public Task<IEnumerable<BillViewModel>> GetAllBillsAsync() => throw new NotImplementedException();
+        public async Task<IEnumerable<BillViewModel>> GetAllBillsAsync()
+        {
+            var bills = await _billRepo.GetAsync(
+                includeProperties: "Patient,BillItems,MedicalRecord");
+
+            return bills.Select(MapToViewModel).ToList();
+        }
 
         public async Task<IEnumerable<BillViewModel>> GetBillsByPatientIdAsync(int patientId)
         {
@@ -131,30 +163,7 @@ namespace HospitalManagement.Services
                 filter: b => b.PatientId == patientId,
                 includeProperties: "Patient,BillItems,MedicalRecord");
 
-            return bills.Select(b => new BillViewModel
-            {
-                Id = b.Id,
-                PatientId = b.PatientId,
-                PatientName = b.Patient.FirstName + " " + b.Patient.LastName,
-                MedicalRecordId = b.MedicalRecordId,
-                BillDate = b.BillDate,
-                TotalAmount = b.TotalAmount,
-                PaidAmount = b.PaidAmount,
-                DueAmount = b.DueAmount,
-                InsuranceCoverage = b.InsuranceCoverage,
-                PaymentStatus = b.PaymentStatus,
-                PaymentMethod = b.PaymentMethod,
-                Items = b.BillItems.Select(i => new BillItemViewModel
-                {
-                    Id = i.Id,
-                    BillId = i.BillId,
-                    ItemName = i.ItemName,
-                    ItemType = i.ItemType,
-                    Quantity = i.Quantity,
-                    UnitPrice = i.UnitPrice,
-                    Subtotal = i.Subtotal
-                }).ToList()
-            }).ToList();
+            return bills.Select(MapToViewModel).ToList();
         }
 
         public async Task<BillViewModel> GetBillByIdAsync(int id)
@@ -163,13 +172,16 @@ namespace HospitalManagement.Services
                 filter: b => b.Id == id,
                 includeProperties: "Patient,BillItems,MedicalRecord");
 
-            if (bill == null) return null;
+            return bill == null ? null! : MapToViewModel(bill);
+        }
 
+        private static BillViewModel MapToViewModel(Bill bill)
+        {
             return new BillViewModel
             {
                 Id = bill.Id,
                 PatientId = bill.PatientId,
-                PatientName = bill.Patient?.FirstName + " " + bill.Patient?.LastName,
+                PatientName = $"{bill.Patient?.FirstName} {bill.Patient?.LastName}".Trim(),
                 MedicalRecordId = bill.MedicalRecordId,
                 BillDate = bill.BillDate,
                 TotalAmount = bill.TotalAmount,
@@ -178,7 +190,7 @@ namespace HospitalManagement.Services
                 InsuranceCoverage = bill.InsuranceCoverage,
                 PaymentStatus = bill.PaymentStatus,
                 PaymentMethod = bill.PaymentMethod,
-                Items = bill.BillItems.Select(bi => new BillItemViewModel
+                Items = (bill.BillItems ?? Enumerable.Empty<BillItem>()).Select(bi => new BillItemViewModel
                 {
                     Id = bi.Id,
                     BillId = bi.BillId,
@@ -193,25 +205,25 @@ namespace HospitalManagement.Services
 
         public async Task<BillCreateViewModel> CreateBillFromMedicalRecordAsync(int medicalRecordId)
         {
-            // Check: nếu đã có bill nào cho record này thì không cho tạo nữa
             var existingBill = await _billRepo.GetFirstOrDefaultAsync(
                 b => b.MedicalRecordId == medicalRecordId);
 
             if (existingBill != null)
             {
-                throw new Exception("Hồ sơ này đã có bill, không thể tạo thêm.");
+                throw new InvalidOperationException("Hồ sơ này đã có bill, không thể tạo thêm.");
             }
+
             var record = await _medicalRecordRepo.GetByIdAsync(medicalRecordId);
-            if (record == null) throw new Exception("Không tìm thấy hồ sơ bệnh án.");
+            if (record == null) throw new InvalidOperationException("Không tìm thấy hồ sơ bệnh án.");
 
             var patient = await _patientRepo.GetByIdAsync(record.PatientId);
-            if (patient == null) throw new Exception("Không tìm thấy bệnh nhân.");
+            if (patient == null) throw new InvalidOperationException("Không tìm thấy bệnh nhân.");
 
             var appointment = await _appointmentRepo.GetByIdAsync(record.AppointmentId);
-            if (appointment == null) throw new Exception("Không tìm thấy cuộc hẹn.");
+            if (appointment == null) throw new InvalidOperationException("Không tìm thấy cuộc hẹn.");
 
             var doctor = appointment.Doctor ?? await _appointmentRepo.Context().Doctors.FindAsync(appointment.DoctorId);
-            if (doctor == null) throw new Exception("Không tìm thấy bác sĩ cho cuộc hẹn.");
+            if (doctor == null) throw new InvalidOperationException("Không tìm thấy bác sĩ cho cuộc hẹn.");
 
             var prescriptions = await _prescriptionRepo.GetAsync(p => p.MedicalRecordId == medicalRecordId);
             var tests = await _testRepo.GetAsync(t => t.MedicalRecordId == medicalRecordId, includeProperties: "Service");
@@ -229,10 +241,10 @@ namespace HospitalManagement.Services
 
             foreach (var p in prescriptions)
             {
-                var _items = await _prescriptionItemRepo.GetAsync(i => i.PrescriptionId == p.Id);
-                if (_items == null) continue;
+                var pItems = await _prescriptionItemRepo.GetAsync(i => i.PrescriptionId == p.Id);
+                if (pItems == null) continue;
 
-                foreach (var pi in _items)
+                foreach (var pi in pItems)
                 {
                     var med = await _medicationRepo.GetByIdAsync(pi.MedicationId);
                     if (med == null) continue;
@@ -267,8 +279,9 @@ namespace HospitalManagement.Services
             return new BillCreateViewModel
             {
                 PatientId = patient.Id,
-                PatientName = $"{patient.FirstName} {patient.LastName}",
+                PatientName = $"{patient.FirstName} {patient.LastName}".Trim(),
                 HasInsurance = patient.HasInsurance,
+                InsuranceCoverage = patient.HasInsurance ? DefaultInsuranceCoverage : 0m,
                 InsuranceProvider = patient.InsuranceProvider,
                 InsurancePolicyNumber = patient.InsurancePolicyNumber,
                 Items = items,
@@ -282,7 +295,7 @@ namespace HospitalManagement.Services
                 filter: b => b.Id == id,
                 includeProperties: "BillItems");
 
-            if (bill == null) throw new Exception("Bill not found");
+            if (bill == null) throw new InvalidOperationException("Bill not found");
 
             foreach (var item in bill.BillItems.ToList())
             {
@@ -296,218 +309,164 @@ namespace HospitalManagement.Services
         public async Task ApplyPaymentAsync(int billId, decimal newPaidAmount, string paymentMethod)
         {
             var bill = await _billRepo.GetByIdAsync(billId);
-            if (bill == null) throw new Exception("Bill not found");
+            if (bill == null) throw new InvalidOperationException("Bill not found");
+            if (newPaidAmount <= 0m) throw new InvalidOperationException("Invalid payment amount");
 
-            if (newPaidAmount <= 0) throw new Exception("Invalid payment amount");
-
-            var discountedTotal = Math.Round(bill.TotalAmount * (1 - bill.InsuranceCoverage), 2);
-            var remaining = discountedTotal - bill.PaidAmount;
+            var discountedTotal = ComputeNetPayable(bill.TotalAmount, bill.InsuranceCoverage);
+            var remaining = Math.Max(0m, discountedTotal - bill.PaidAmount);
 
             if (newPaidAmount > remaining)
-                throw new Exception($"Số tiền vượt quá số còn lại: {remaining}");
+            {
+                throw new InvalidOperationException($"Số tiền vượt quá số còn lại: {remaining}");
+            }
 
             bill.PaidAmount += newPaidAmount;
-            bill.DueAmount = Math.Max(0, discountedTotal - bill.PaidAmount);
+            bill.DueAmount = Math.Max(0m, discountedTotal - bill.PaidAmount);
             bill.PaymentMethod = paymentMethod;
-
-            bill.PaymentStatus = bill.PaidAmount == 0 ? "Unpaid"
-                   : bill.DueAmount > 0 ? "Partial"
-                   : "Paid";
+            bill.PaymentStatus = ResolvePaymentStatus(bill.PaidAmount, bill.DueAmount);
 
             if (bill.PaymentStatus == "Paid")
             {
-                // Tìm hồ sơ bệnh án
-                var record = await _medicalRecordRepo.GetByIdAsync(bill.MedicalRecordId);
-                if (record != null)
-                {
-                    // Tìm cuộc hẹn tương ứng
-                    var appointment = await _appointmentRepo.GetByIdAsync(record.AppointmentId);
-                    if (appointment != null)
-                    {
-                        appointment.IsPaidByPatient = true;
-                        await _appointmentRepo.UpdateAsync(appointment);
-                    }
-                }
+                await MarkAppointmentPaidAsync(bill.MedicalRecordId);
             }
-
-
 
             await _billRepo.UpdateAsync(bill);
             await _billRepo.SaveAsync();
         }
 
-        public Task<decimal> CalculateTotalRevenueAsync() => throw new NotImplementedException();
-        public Task<decimal> CalculateMonthlyRevenueAsync() => throw new NotImplementedException();
-
-        public Task<int> CreateBillAsync(BillCreateViewModel model)
+        private async Task MarkAppointmentPaidAsync(int medicalRecordId)
         {
-            throw new NotImplementedException();
+            var record = await _medicalRecordRepo.GetByIdAsync(medicalRecordId);
+            if (record == null) return;
+
+            var appointment = await _appointmentRepo.GetByIdAsync(record.AppointmentId);
+            if (appointment != null)
+            {
+                appointment.IsPaidByPatient = true;
+                await _appointmentRepo.UpdateAsync(appointment);
+            }
+        }
+
+        public async Task<decimal> CalculateTotalRevenueAsync()
+        {
+            var bills = await _billRepo.GetAllAsync();
+            return bills.Sum(b => b.PaidAmount);
+        }
+
+        public async Task<decimal> CalculateMonthlyRevenueAsync()
+        {
+            var now = DateTime.Now;
+            var bills = await _billRepo.GetAsync(
+                b => b.BillDate.Year == now.Year && b.BillDate.Month == now.Month);
+            return bills.Sum(b => b.PaidAmount);
         }
 
         public async Task<BillViewModel> GetBillByMedicalRecordIdAsync(int medicalRecordId)
         {
             var bill = await _billRepo.GetFirstOrDefaultAsync(
                 filter: b => b.MedicalRecordId == medicalRecordId,
-                includeProperties: "Patient,BillItems,MedicalRecord"
-            );
+                includeProperties: "Patient,BillItems,MedicalRecord");
 
-            if (bill == null) return null;
-
-            return new BillViewModel
-            {
-                Id = bill.Id,
-                PatientId = bill.PatientId,
-                PatientName = bill.Patient?.FirstName + " " + bill.Patient?.LastName,
-                MedicalRecordId = medicalRecordId,
-                BillDate = bill.BillDate,
-                TotalAmount = bill.TotalAmount,
-                PaidAmount = bill.PaidAmount,
-                DueAmount = bill.DueAmount,
-                InsuranceCoverage = bill.InsuranceCoverage,
-                PaymentStatus = bill.PaymentStatus,
-                PaymentMethod = bill.PaymentMethod,
-                Items = bill.BillItems.Select(i => new BillItemViewModel
-                {
-                    Id = i.Id,
-                    BillId = i.BillId,
-                    ItemName = i.ItemName,
-                    ItemType = i.ItemType,
-                    Quantity = i.Quantity,
-                    UnitPrice = i.UnitPrice,
-                    Subtotal = i.Subtotal
-                }).ToList()
-            };
+            return bill == null ? null! : MapToViewModel(bill);
         }
 
-
-        // public async Task<BillViewModel> GetBillByMedicalRecordIdAsync(int medicalRecordId)
-        // {
-        //     var user = _httpContextAccessor.HttpContext?.User;
-
-        //     var isAdmin = user.IsInRole("Admin");
-        //     var isTaiVu = user.IsInRole("TaiVu");
-        //     var isKeToan = user.IsInRole("KeToan");
-
-        //     Console.WriteLine($"Roles: Admin = {user.IsInRole("Admin")}, TaiVu = {user.IsInRole("TaiVu")}");
-
-        //     var procedureName = isAdmin || isTaiVu || isKeToan ? "sp_GetDecryptedBill" : "sp_GetEncryptedBill";
-        //     // var procedureName = "sp_GetDecryptedBill";
-
-        //     var connection = _context.Database.GetDbConnection();
-        //     await using var cmd = connection.CreateCommand();
-        //     cmd.CommandText = procedureName;
-        //     cmd.CommandType = CommandType.StoredProcedure;
-
-        //     var param = cmd.CreateParameter();
-        //     param.ParameterName = "@MedicalRecordId";
-        //     param.Value = medicalRecordId;
-        //     cmd.Parameters.Add(param);
-
-        //     await connection.OpenAsync();
-
-        //     BillViewModel result = null;
-
-        //     await using (var reader = await cmd.ExecuteReaderAsync())
-        //     {
-        //         if (await reader.ReadAsync())
-        //         {
-        //             string FirstName = reader.GetString(reader.GetOrdinal("FirstName"));
-        //             string LastName = reader.GetString(reader.GetOrdinal("LastName"));
-        //             result = new BillViewModel
-        //             {
-        //                 Id = reader.GetInt32(reader.GetOrdinal("Id")),
-        //                 PatientId = reader.GetInt32(reader.GetOrdinal("PatientId")),
-        //                 PatientName = FirstName + " " + LastName,
-        //                 MedicalRecordId = reader.GetInt32(reader.GetOrdinal("MedicalRecordId")),
-        //                 BillDate = reader.GetDateTime(reader.GetOrdinal("BillDate")),
-        //                 TotalAmount = reader.IsDBNull(reader.GetOrdinal("TotalAmount")) ? 0 : reader.GetDecimal(reader.GetOrdinal("TotalAmount")),
-        //                 InsuranceCoverage = reader.GetDecimal(reader.GetOrdinal("InsuranceCoverage")),
-        //                 PaidAmount = reader.GetDecimal(reader.GetOrdinal("PaidAmount")),
-        //                 DueAmount = reader.GetDecimal(reader.GetOrdinal("DueAmount")),
-        //                 PaymentStatus = reader.GetString(reader.GetOrdinal("PaymentStatus")),
-        //                 PaymentMethod = reader.GetString(reader.GetOrdinal("PaymentMethod")),
-        //                 Items = new List<BillItemViewModel>()
-        //             };
-        //         }
-        //     }
-
-        //     await connection.CloseAsync();
-
-        //     if (result == null) return null;
-
-        //     var items = await _billItemRepo.GetAsync(bi => bi.BillId == result.Id);
-        //     result.Items = items.Select(bi => new BillItemViewModel
-        //     {
-        //         Id = bi.Id,
-        //         BillId = bi.BillId,
-        //         ItemName = bi.ItemName,
-        //         ItemType = bi.ItemType,
-        //         Quantity = bi.Quantity,
-        //         UnitPrice = bi.UnitPrice,
-        //         Subtotal = bi.Subtotal
-        //     }).ToList();
-
-        //     return result;
-        // }
-        
         public async Task<int> AddBillWithEncryptionAsync(BillCreateViewModel model)
         {
+            var coverage = NormalizeCoverage(model.HasInsurance ? model.InsuranceCoverage : 0m);
+            var items = model.Items ?? new List<BillItemCreateViewModel>();
+            var total = items.Sum(i => i.UnitPrice * i.Quantity);
+            var due = ComputeNetPayable(total, coverage);
+
             var connection = _context.Database.GetDbConnection();
-            await using var cmd = connection.CreateCommand();
-
-            cmd.CommandText = "sp_AddBillWithEncryption";
-            cmd.CommandType = CommandType.StoredProcedure;
-
-            var total = model.Items.Sum(i => i.UnitPrice * i.Quantity);
-            var due = total * (1 - model.InsuranceCoverage);
-
-            cmd.Parameters.AddRange(new[]
+            var shouldClose = connection.State != ConnectionState.Open;
+            if (shouldClose)
             {
-                new SqlParameter("@PatientId", model.PatientId),
-                new SqlParameter("@MedicalRecordId", model.MedicalRecordId),
-                new SqlParameter("@BillDate", DateTime.Now),
-                new SqlParameter("@TotalAmount", SqlDbType.Decimal) { Value = total },
-                new SqlParameter("@PaidAmount", SqlDbType.Decimal) { Value = 0m },
-                new SqlParameter("@DueAmount", SqlDbType.Decimal) { Value = due },
-                new SqlParameter("@InsuranceCoverage", SqlDbType.Decimal) { Value = model.InsuranceCoverage },
-                new SqlParameter("@PaymentStatus", "Unpaid"),
-                new SqlParameter("@PaymentMethod", "Unknown"),
-                new SqlParameter
-                {
-                    ParameterName = "@NewBillId",
-                    SqlDbType = SqlDbType.Int,
-                    Direction = ParameterDirection.Output
-                }
-            });
-
-            await connection.OpenAsync();
-            await cmd.ExecuteNonQueryAsync();
-            var billId = (int)cmd.Parameters["@NewBillId"].Value;
-
-            // Insert các BillItems sau khi có billId
-            foreach (var item in model.Items)
-            {
-                var itemCmd = connection.CreateCommand();
-                itemCmd.CommandText = @"
-                    INSERT INTO BillItems (BillId, ItemName, ItemType, Quantity, UnitPrice, Subtotal)
-                    VALUES (@BillId, @ItemName, @ItemType, @Quantity, @UnitPrice, @Subtotal);";
-                itemCmd.Parameters.AddRange(new[]
-                {
-                    new SqlParameter("@BillId", billId),
-                    new SqlParameter("@ItemName", item.ItemName),
-                    new SqlParameter("@ItemType", item.ItemType),
-                    new SqlParameter("@Quantity", item.Quantity),
-                    new SqlParameter("@UnitPrice", item.UnitPrice),
-                    new SqlParameter("@Subtotal", item.Quantity * item.UnitPrice)
-                });
-
-                await itemCmd.ExecuteNonQueryAsync();
+                await connection.OpenAsync();
             }
 
-            await connection.CloseAsync();
-            return billId;
+            try
+            {
+                await using var transaction = await connection.BeginTransactionAsync();
+                bool hasCustomProc = false;
+                await using (var probeCmd = connection.CreateCommand())
+                {
+                    probeCmd.Transaction = transaction;
+                    probeCmd.CommandText = "SELECT CASE WHEN OBJECT_ID(N'dbo.sp_AddBillWithEncryption', N'P') IS NOT NULL THEN 1 ELSE 0 END;";
+                    hasCustomProc = Convert.ToInt32(await probeCmd.ExecuteScalarAsync()) == 1;
+                }
+
+                int billId;
+                await using (var cmd = connection.CreateCommand())
+                {
+                    cmd.Transaction = transaction;
+                    cmd.Parameters.AddRange(new[]
+                    {
+                        new SqlParameter("@PatientId", model.PatientId),
+                        new SqlParameter("@MedicalRecordId", model.MedicalRecordId),
+                        new SqlParameter("@BillDate", DateTime.Now),
+                        new SqlParameter("@TotalAmount", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = total },
+                        new SqlParameter("@PaidAmount", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = 0m },
+                        new SqlParameter("@DueAmount", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = due },
+                        new SqlParameter("@InsuranceCoverage", SqlDbType.Decimal) { Precision = 5, Scale = 4, Value = coverage },
+                        new SqlParameter("@PaymentStatus", "Unpaid"),
+                        new SqlParameter("@PaymentMethod", "Unknown")
+                    });
+
+                    if (hasCustomProc)
+                    {
+                        cmd.CommandText = "sp_AddBillWithEncryption";
+                        cmd.CommandType = CommandType.StoredProcedure;
+                        var outId = new SqlParameter("@NewBillId", SqlDbType.Int) { Direction = ParameterDirection.Output };
+                        cmd.Parameters.Add(outId);
+                        await cmd.ExecuteNonQueryAsync();
+                        billId = Convert.ToInt32(outId.Value);
+                    }
+                    else
+                    {
+                        cmd.CommandText = @"
+                            INSERT INTO Bills (
+                                PatientId, MedicalRecordId, BillDate, TotalAmount,
+                                PaidAmount, DueAmount, InsuranceCoverage, PaymentStatus, PaymentMethod
+                            )
+                            OUTPUT INSERTED.Id
+                            VALUES (
+                                @PatientId, @MedicalRecordId, @BillDate, @TotalAmount,
+                                @PaidAmount, @DueAmount, @InsuranceCoverage, @PaymentStatus, @PaymentMethod
+                            );";
+                        billId = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+                    }
+                }
+
+                foreach (var item in items)
+                {
+                    await using var itemCmd = connection.CreateCommand();
+                    itemCmd.Transaction = transaction;
+                    itemCmd.CommandText = @"
+                        INSERT INTO BillItems (BillId, ItemName, ItemType, Quantity, UnitPrice, Subtotal)
+                        VALUES (@BillId, @ItemName, @ItemType, @Quantity, @UnitPrice, @Subtotal);";
+                    itemCmd.Parameters.AddRange(new[]
+                    {
+                        new SqlParameter("@BillId", billId),
+                        new SqlParameter("@ItemName", item.ItemName),
+                        new SqlParameter("@ItemType", item.ItemType),
+                        new SqlParameter("@Quantity", item.Quantity),
+                        new SqlParameter("@UnitPrice", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = item.UnitPrice },
+                        new SqlParameter("@Subtotal", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = item.Quantity * item.UnitPrice }
+                    });
+
+                    await itemCmd.ExecuteNonQueryAsync();
+                }
+
+                await transaction.CommitAsync();
+                return billId;
+            }
+            finally
+            {
+                if (shouldClose && connection.State == ConnectionState.Open)
+                {
+                    await connection.CloseAsync();
+                }
+            }
         }
-
-
     }
 }

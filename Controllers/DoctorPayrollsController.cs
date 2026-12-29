@@ -13,7 +13,6 @@ namespace HospitalManagement.Controllers
     {
         private readonly IDoctorPayrollService _doctorPayrollService;
         private readonly IDoctorService _doctorService;
-        private readonly IAppointmentService _appointmentService;
 
         public DoctorPayrollsController(IDoctorPayrollService doctorPayrollService, IDoctorService doctorService)
         {
@@ -92,7 +91,6 @@ namespace HospitalManagement.Controllers
 
             if (!ModelState.IsValid)
             {
-                // ViewBag.Doctors = await _doctorService.GetAllDoctorsAsync();
                 return View(model);
             }
 
@@ -149,17 +147,6 @@ namespace HospitalManagement.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(DoctorPayrollViewModel model)
         {
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             if (!ModelState.IsValid) return View(model);
 
             await _doctorPayrollService.UpdateAsync(model);

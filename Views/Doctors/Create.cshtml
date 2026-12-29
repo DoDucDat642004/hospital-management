@@ -120,7 +120,7 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            var errorMsg = `@Html.Raw(ViewBag.EmailError?.ToString().Replace("`", "\\`"))`;
+            var errorMsg = @Json.Serialize(ViewBag.EmailError?.ToString() ?? string.Empty);
             if (errorMsg && errorMsg.trim()) {
                 Swal.fire({
                     icon: 'error',

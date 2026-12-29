@@ -1,7 +1,6 @@
 @model HospitalManagement.Models.ViewModels.BillViewModel
 @{
     ViewData["Title"] = "Thanh toán hóa đơn";
-    var lastTransactionTime = Model.Items?.OrderByDescending(i => i.Id).FirstOrDefault()?.Id; // Just for mock
     var insuranceDiscount = Model.InsuranceCoverage * 100;
 }
 
@@ -11,6 +10,10 @@
             <h2 class="mb-0">Thanh toán hóa đơn</h2>
         </div>
         <div class="card-body">
+            @if (TempData["Error"] is string error)
+            {
+                <div class="alert alert-warning" role="alert">@error</div>
+            }
 
             <div class="mb-3">
                 <label class="form-label">Bệnh nhân:</label>
@@ -40,7 +43,6 @@
             <div class="mb-3">
                 <label class="form-label">Còn lại:</label>
                 <input value="@Model.DueAmount.ToString("C")" class="form-control" readonly />
-                <input type="hidden" id="due-amount" value="@Model.DueAmount" />
             </div>
 
             @if (Model.DueAmount == 0)
@@ -52,12 +54,13 @@
             {
                 <form asp-action="Pay" method="post">
                     <input type="hidden" asp-for="Id" />
-                    <input type="hidden" asp-for="PatientId" />
+                    <input type="hidden" asp-for="PaidAmount" />
+                    <input type="hidden" asp-for="DueAmount" />
 
                     <div class="mb-3">
-                        <label asp-for="PaidAmount" class="form-label">Số tiền thanh toán</label>
-                        <input asp-for="PaidAmount" class="form-control" id="paid-amount" />
-                        <span asp-validation-for="PaidAmount" class="text-danger"></span>
+                        <label asp-for="PaymentAmount" class="form-label">Số tiền thanh toán lần này</label>
+                        <input asp-for="PaymentAmount" class="form-control" required inputmode="decimal" autocomplete="off" />
+                        <span asp-validation-for="PaymentAmount" class="text-danger"></span>
                     </div>
 
                     <div class="mb-3">
@@ -67,6 +70,7 @@
                             <option value="Card">Thẻ</option>
                             <option value="Bank Transfer">Chuyển khoản</option>
                         </select>
+                        <span asp-validation-for="PaymentMethod" class="text-danger"></span>
                     </div>
 
                     <div class="d-flex gap-2">
@@ -82,36 +86,3 @@
         </div>
     </div>
 </div>
-
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-<script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const paidInput = document.getElementById('paid-amount');
-        const dueAmount = parseFloat(document.getElementById('due-amount').value);
-        const submitBtn = document.getElementById('submit-button');
-
-        function validateAmount() {
-            const paidValue = parseFloat(paidInput.value);
-
-            if (isNaN(paidValue) || paidValue <= 0) {
-                submitBtn.disabled = true;
-            } else if (paidValue > dueAmount) {
-                Swal.fire({
-                    icon: 'warning',
-                    title: 'Vượt quá số tiền còn lại!',
-                    text: `Số tiền thanh toán không được vượt quá ${dueAmount.toLocaleString('vi-VN', { style: 'currency', currency: 'VND' })}.`,
-                    confirmButtonColor: '#ffc107'
-                });
-                paidInput.value = dueAmount;
-                submitBtn.disabled = false;
-            } else {
-                submitBtn.disabled = false;
-            }
-        }
-
-        paidInput.addEventListener('input', validateAmount);
-        paidInput.addEventListener('blur', validateAmount);
-        validateAmount(); // khởi tạo
-    });
-</script>
-

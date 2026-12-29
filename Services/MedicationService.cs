@@ -64,7 +64,6 @@ namespace HospitalManagement.Services
             var entity = await _medicationRepo.GetByIdAsync(id);
             if (entity == null) return;
 
-            // await _medicationRepo.DeleteAsync(entity);
             entity.IsActive = false;
             await _medicationRepo.SaveAsync();
         }

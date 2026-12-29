@@ -92,16 +92,27 @@ namespace HospitalManagement.Services
             await _testRepository.SaveAsync();
         }
 
-        public Task<IEnumerable<TestViewModel>> GetAllTestsAsync()
+        public async Task<IEnumerable<TestViewModel>> GetAllTestsAsync()
         {
-            throw new NotImplementedException();
+            var list = await _testRepository.GetAsync(t => t.IsActive, null, "Service,MedicalRecord");
+            return list.Select(t => new TestViewModel
+            {
+                Id = t.Id,
+                MedicalRecordId = t.MedicalRecordId,
+                MedicalRecord = t.MedicalRecord,
+                ServiceId = t.ServiceId,
+                Service = t.Service,
+                Price = t.Service?.Price ?? 0,
+                Results = t.Results,
+                Status = t.Status,
+                TestDate = t.TestDate
+            }).ToList();
         }
 
         public async Task DeleteTestAsync(int id)
         {
             var entity = await _testRepository.GetByIdAsync(id);
             if (entity == null) return;
-            // await _testRepository.DeleteAsync(entity);
             entity.IsActive = false;
             await _testRepository.SaveAsync();
         }

@@ -43,6 +43,7 @@ namespace HospitalManagement.Controllers
         public IActionResult Create() => View();
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(ServiceViewModel model)
         {
             if (!ModelState.IsValid) return View(model);
@@ -53,6 +54,7 @@ namespace HospitalManagement.Controllers
         public async Task<IActionResult> Edit(int id) => View(await _serviceCatalogService.GetByIdAsync(id));
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(ServiceViewModel model)
         {
             if (!ModelState.IsValid) return View(model);
@@ -63,6 +65,7 @@ namespace HospitalManagement.Controllers
         public async Task<IActionResult> Delete(int id) => View(await _serviceCatalogService.GetByIdAsync(id));
 
         [HttpPost, ActionName("Delete")]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
             await _serviceCatalogService.DeleteAsync(id);

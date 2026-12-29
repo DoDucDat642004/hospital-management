@@ -16,17 +16,6 @@ namespace HospitalManagement.Controllers
             _accountService = accountService;
         }
 
-        // public async Task<IActionResult> Index(int? page)
-        // {
-        //     int pageNumber = page ?? 1;
-        //     int pageSize = 5;
-
-
-        //     var users = await _accountService.GetAllUsersAsync();
-        //     var pagedList = users.ToPagedList(pageNumber, pageSize);
-        //     return View(pagedList);
-        // }
-        
         public async Task<IActionResult> Index(int? page, string? keyword)
         {
             int pageNumber = page ?? 1;
@@ -74,6 +63,7 @@ namespace HospitalManagement.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(string id, List<string> roles)
         {
             var user = await _accountService.GetUserByIdAsync(id);
@@ -103,6 +93,7 @@ namespace HospitalManagement.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Delete(string id)
         {
             await _accountService.DeleteUserAsync(id);

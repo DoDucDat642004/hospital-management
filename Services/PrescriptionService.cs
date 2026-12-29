@@ -178,25 +178,54 @@ namespace HospitalManagement.Services
         }
 
 
-        public Task DeletePrescriptionAsync(int id)
+        public async Task DeletePrescriptionAsync(int id)
         {
-            // return _prescriptionRepository.DeleteByIdAsync(id);
-            throw new NotImplementedException();
+            var entity = await _prescriptionRepository.GetByIdAsync(id);
+            if (entity == null) return;
+            await _prescriptionRepository.DeleteAsync(entity);
+            await _prescriptionRepository.SaveAsync();
         }
 
-        public Task<IEnumerable<PrescriptionViewModel>> GetPrescriptionsByDoctorAsync(int doctorId)
+        public async Task<IEnumerable<PrescriptionViewModel>> GetPrescriptionsByDoctorAsync(int doctorId)
         {
-            return GetAllPrescriptionsAsync(); // Simplified for now
+            var all = await GetAllPrescriptionsAsync();
+            return all.Where(p => p.DoctorId == doctorId).ToList();
         }
 
-        public Task<IEnumerable<PrescriptionViewModel>> GetPrescriptionsByPatientAsync(int patientId)
+        public async Task<IEnumerable<PrescriptionViewModel>> GetPrescriptionsByPatientAsync(int patientId)
         {
-            return GetAllPrescriptionsAsync(); // Simplified for now
+            var list = await _prescriptionRepository.GetAsync(
+                p => p.MedicalRecord != null && p.MedicalRecord.PatientId == patientId,
+                null,
+                "Doctor,MedicalRecord,PrescriptionItems.Medication");
+            return list.Select(p => new PrescriptionViewModel
+            {
+                Id = p.Id,
+                MedicalRecordId = p.MedicalRecordId,
+                DoctorId = p.DoctorId,
+                DoctorName = $"{p.Doctor?.FirstName} {p.Doctor?.LastName}".Trim(),
+                Notes = p.Notes,
+                PrescriptionDate = p.PrescriptionDate,
+                Items = (p.PrescriptionItems ?? Enumerable.Empty<PrescriptionItem>()).Select(i => new PrescriptionItemViewModel
+                {
+                    Id = i.Id,
+                    MedicationId = i.MedicationId,
+                    MedicationName = i.Medication?.Name,
+                    Dosage = i.Dosage,
+                    Instructions = i.Instructions,
+                    Quantity = i.Quantity,
+                    DurationDays = i.DurationDays
+                }).ToList()
+            }).ToList();
         }
 
-        public Task UpdatePrescriptionAsync(PrescriptionViewModel model)
+        public async Task UpdatePrescriptionAsync(PrescriptionViewModel model)
         {
-            throw new NotImplementedException();
+            var entity = await _prescriptionRepository.GetByIdAsync(model.Id);
+            if (entity == null) return;
+            entity.Notes = model.Notes;
+            await _prescriptionRepository.UpdateAsync(entity);
+            await _prescriptionRepository.SaveAsync();
         }
     }
 }

@@ -125,7 +125,6 @@ namespace HospitalManagement.Services
         {
             var staff = await _staffRepo.GetByIdAsync(id);
             if (staff == null) return;
-            // await _staffRepo.DeleteAsync(staff);
             staff.IsActive = false;
             await _staffRepo.SaveAsync();
         }

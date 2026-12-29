@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace HospitalManagement.Models.ViewModels
 {
@@ -45,9 +45,19 @@ namespace HospitalManagement.Models.ViewModels
         [Compare("Password", ErrorMessage = "The password and confirmation password do not match.")]
         public string ConfirmPassword { get; set; }
 
-        [Display(Name = "Role")]
-        [ValidateNever]
-        public List<string> Roles { get; set; } = new List<string>();
+        [BindNever]
+        public List<string> Roles { get; set; } = new();
+    }
+
+    public class ProfileUpdateViewModel
+    {
+        [Required]
+        [StringLength(50)]
+        public string FirstName { get; set; }
+
+        [Required]
+        [StringLength(50)]
+        public string LastName { get; set; }
     }
 
     public class ChangePasswordViewModel

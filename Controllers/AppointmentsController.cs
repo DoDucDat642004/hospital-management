@@ -76,7 +76,7 @@ namespace HospitalManagement.Controllers
             if (!string.IsNullOrEmpty(keyword))
             {
                 keyword = keyword.ToLower();
-                viewModels = viewModels.Where(u => !string.IsNullOrEmpty(u.FullName) && u.FullName.ToLower().Contains(keyword)).ToList();;
+                viewModels = viewModels.Where(u => !string.IsNullOrEmpty(u.FullName) && u.FullName.ToLower().Contains(keyword)).ToList();
             }
 
             ViewBag.Keyword = keyword;
@@ -111,17 +111,6 @@ namespace HospitalManagement.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(AppointmentCreateViewModel model)
         {
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             if (!ModelState.IsValid)
             {
                 model.Patients = (await _patientService.GetAllPatientsAsync()).ToList();
@@ -167,17 +156,6 @@ namespace HospitalManagement.Controllers
             ModelState.Remove("DoctorName");
             ModelState.Remove("PatientName");
 
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             if (ModelState.IsValid)
             {
                 await _appointmentService.UpdateAppointmentAsync(model);
@@ -193,17 +171,6 @@ namespace HospitalManagement.Controllers
         [Authorize(Roles = "Admin,Staff,Doctor")]
         public async Task<IActionResult> Delete(int id)
         {
-            // if (!ModelState.IsValid)
-            // {
-            //     foreach (var err in ModelState)
-            //     {
-            //         Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-            //         foreach (var e in err.Value.Errors)
-            //         {
-            //             Console.WriteLine($"   => Error: {e.ErrorMessage}");
-            //         }
-            //     }
-            // }
             var appointment = await _appointmentService.GetAppointmentByIdAsync(id);
             if (appointment == null)
             {
@@ -217,17 +184,6 @@ namespace HospitalManagement.Controllers
         [Authorize(Roles = "Admin,Staff,Doctor")]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            if (!ModelState.IsValid)
-            {
-                foreach (var err in ModelState)
-                {
-                    Console.WriteLine($"[MODELSTATE] Key: {err.Key}");
-                    foreach (var e in err.Value.Errors)
-                    {
-                        Console.WriteLine($"   => Error: {e.ErrorMessage}");
-                    }
-                }
-            }
             await _appointmentService.DeleteAppointmentAsync(id);
             return RedirectToAction(nameof(Index));
         }

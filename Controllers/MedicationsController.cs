@@ -109,6 +109,7 @@ namespace HospitalManagement.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateStock(int id, int quantity)
         {
             await _medicationService.UpdateStockAsync(id, quantity);

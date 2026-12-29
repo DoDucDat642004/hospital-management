@@ -11,21 +11,14 @@ namespace HospitalManagement.Data
 {
     public static class DbInitializer
     {
-        public static async Task Initialize(IServiceProvider serviceProvider)
+        public static async Task Initialize(IServiceProvider serviceProvider, bool seedDemoAccounts = false)
         {
             using (var context = new ApplicationDbContext(
                 serviceProvider.GetRequiredService<DbContextOptions<ApplicationDbContext>>()))
             {
-                // Check if the database already has data
-                if (context.Departments.Any())
-                {
-                    return; // Database has been seeded
-                }
-
-                var userManager = serviceProvider.GetRequiredService<UserManager<ApplicationUser>>();
                 var roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole>>();
 
-                // Create roles
+                // Always ensure base RBAC roles exist
                 string[] roleNames = { "Admin", "Doctor", "Staff", "Patient" };
                 foreach (var roleName in roleNames)
                 {
@@ -34,6 +27,13 @@ namespace HospitalManagement.Data
                         await roleManager.CreateAsync(new IdentityRole(roleName));
                     }
                 }
+
+                if (!seedDemoAccounts || context.Departments.Any())
+                {
+                    return;
+                }
+
+                var userManager = serviceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
                 // Create admin user
                 var adminUser = new ApplicationUser
@@ -639,51 +639,44 @@ namespace HospitalManagement.Data
                     var consultationFee = doctor.ConsultationFee;
                     var totalAmount = consultationFee;
 
-                    // Check if there's a medical record
                     var medicalRecord = await context.MedicalRecords
                         .FirstOrDefaultAsync(m => m.AppointmentId == appointment.Id);
-
-                    // Add medication costs if there's a prescription
-                    decimal medicationCost = 0;
-                    if (medicalRecord != null)
+                    if (medicalRecord == null)
                     {
-                        var prescription = await context.Prescriptions
-                            .FirstOrDefaultAsync(p => p.MedicalRecordId == medicalRecord.Id);
+                        continue;
+                    }
 
-                        if (prescription != null)
+                    decimal medicationCost = 0;
+                    var prescription = await context.Prescriptions
+                        .FirstOrDefaultAsync(p => p.MedicalRecordId == medicalRecord.Id);
+
+                    if (prescription != null)
+                    {
+                        var items = await context.PrescriptionItems
+                            .Where(pi => pi.PrescriptionId == prescription.Id)
+                            .Include(pi => pi.Medication)
+                            .ToListAsync();
+
+                        foreach (var item in items)
                         {
-                            var items = await context.PrescriptionItems
-                                .Where(pi => pi.PrescriptionId == prescription.Id)
-                                .Include(pi => pi.Medication)
-                                .ToListAsync();
-
-                            foreach (var item in items)
-                            {
-                                medicationCost += item.Medication.UnitPrice * item.Quantity;
-                            }
+                            medicationCost += item.Medication.UnitPrice * item.Quantity;
                         }
                     }
 
                     totalAmount += medicationCost;
 
-                    // Calculate insurance coverage if applicable
-                    decimal insuranceCoverage = 0;
-                    if (patient.HasInsurance)
-                    {
-                        // Assume insurance covers 80% of the total
-                        insuranceCoverage = totalAmount * 0.8M;
-                    }
-
-                    var dueAmount = totalAmount - insuranceCoverage;
+                    decimal coverageRatio = patient.HasInsurance ? 0.8m : 0m;
+                    var netPayable = Math.Round(totalAmount * (1m - coverageRatio), 2);
 
                     var bill = new Bill
                     {
                         PatientId = appointment.PatientId,
+                        MedicalRecordId = medicalRecord.Id,
                         BillDate = appointment.AppointmentDate,
                         TotalAmount = totalAmount,
-                        PaidAmount = dueAmount, // Assume bill is paid
-                        DueAmount = 0,
-                        InsuranceCoverage = insuranceCoverage,
+                        PaidAmount = netPayable,
+                        DueAmount = 0m,
+                        InsuranceCoverage = coverageRatio,
                         PaymentStatus = "Paid",
                         PaymentMethod = "Credit Card"
                     };
@@ -697,8 +690,10 @@ namespace HospitalManagement.Data
                 // Add bill items
                 foreach (var bill in bills)
                 {
-                    var appointment = completedAppointments
-                        .FirstOrDefault(a => a.PatientId == bill.PatientId && a.AppointmentDate.Date == bill.BillDate.Date);
+                    var billRecord = await context.MedicalRecords.FindAsync(bill.MedicalRecordId);
+                    var appointment = billRecord == null
+                        ? null
+                        : completedAppointments.FirstOrDefault(a => a.Id == billRecord.AppointmentId);
 
                     if (appointment != null)
                     {

@@ -127,7 +127,6 @@ namespace HospitalManagement.Services
                         a.IsPaidToDoctor == false
                 );
 
-            Console.WriteLine("OKKKKKKKKKKKKKKKKKKKK " + appointments.Count().ToString());
             payroll.TotalAppointments = appointments.Count();
             payroll.TotalSalary = payroll.BaseSalary + payroll.Bonus;
             payroll.CreatedAt = DateTime.Now;

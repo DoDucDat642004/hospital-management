@@ -15,7 +15,6 @@ namespace HospitalManagement.Services.Interfaces
         Task CreateAppointmentAsync(AppointmentCreateViewModel model);
         Task UpdateAppointmentAsync(AppointmentViewModels model);
         Task DeleteAppointmentAsync(int id);
-        // Task<List<string>> GetAvailableTimeSlotsAsync(int doctorId, DateTime date);
         Task<bool> HasExistingAppointment(int patientId, DateTime date);
     }
 }

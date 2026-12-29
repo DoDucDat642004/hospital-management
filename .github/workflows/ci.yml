@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, master, "refactor/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,31 +17,15 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    services:
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-latest
-        env:
-          ACCEPT_EULA: "Y"
-          MSSQL_PID: "Developer"
-          MSSQL_SA_PASSWORD: "SqlVerify#2026!Strong"
-        ports:
-          - 14333:1433
-        options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'SqlVerify#2026!Strong' -Q 'SELECT 1' || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P 'SqlVerify#2026!Strong' -Q 'SELECT 1'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Setup .NET 9.0
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "9.0.x"
-      - name: Restore dependencies
+      - name: Restore dependencies with NuGet security audit
         run: dotnet restore Tests/HospitalManagement.Tests/HospitalManagement.Tests.csproj -p:NuGetAuditMode=all -warnaserror:NU1903,NU1904
       - name: Build solution and test runner with warnings as errors
         run: dotnet build Tests/HospitalManagement.Tests/HospitalManagement.Tests.csproj --no-restore -warnaserror
-      - name: Run offline and live SQL Server 2022 regression suite
-        env:
-          TEST_SQLSERVER_CONNECTION_STRING: "Server=127.0.0.1,14333;Database=master;User Id=sa;Password=SqlVerify#2026!Strong;TrustServerCertificate=True;MultipleActiveResultSets=True"
-        run: dotnet run --no-build --project Tests/HospitalManagement.Tests/HospitalManagement.Tests.csproj
+      - name: Run 16-test offline and live SQL Server 2022 concurrency suite
+        run: bash Tests/run-sqlserver-integration.sh

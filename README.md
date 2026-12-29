@@ -1,4 +1,6 @@
-# Hospital Management System (`QLBenhVIen` / `hospital-management`)
+# Hospital Management System (`hospital-management`)
+
+[![.NET CI](https://github.com/DoDucDat642004/hospital-management/actions/workflows/ci.yml/badge.svg)](https://github.com/DoDucDat642004/hospital-management/actions/workflows/ci.yml)
 
 Role-based hospital management web application built with **ASP.NET Core MVC (.NET 9.0)**, **Entity Framework Core**, and **ASP.NET Core Identity**, originally forked from [LeHongQuanMarble/FinalProject-DotnetMVC](https://github.com/LeHongQuanMarble/FinalProject-DotnetMVC) and hardened for security, billing accuracy, and full service completion. See [`NOTICE.md`](NOTICE.md) for upstream fork attribution and licensing scope.
 
@@ -30,6 +32,9 @@ Supply secrets and connection settings through environment variables (see [`.env
 Requires the **.NET 9.0 SDK**:
 
 ```bash
+git clone https://github.com/DoDucDat642004/hospital-management.git
+cd hospital-management
+
 # 1. Restore and compile with zero-warning enforcement
 dotnet build Tests/HospitalManagement.Tests/HospitalManagement.Tests.csproj -warnaserror
 
@@ -49,4 +54,4 @@ Automated compilation (`-warnaserror`) and the full 16-test regression suite (ba
 
 ## Pre-Publish Security Notice
 
-Credentials previously committed in early historical revisions were removed from tracked configuration files, and compiled `bin/` / `obj/` directories are gitignored. Rotate or revoke any historically exposed Google OAuth, SMTP, or database credentials before publishing or pushing public history.
+Historical `bin/` / `obj/` build outputs and early configuration secrets were purged across all Git commits via `git filter-repo`, with all runtime credentials externalized to environment variables.

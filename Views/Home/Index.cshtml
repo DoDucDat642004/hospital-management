@@ -1,21 +1,218 @@
-﻿@{
-    ViewBag.Title = "Trang Chủ - Quản Lý Bệnh Viện";
+@model HospitalManagement.Models.ViewModels.DashboardViewModel?
+
+@{
+    ViewData["Title"] = "Trang Chủ - Quản Lý Bệnh Viện";
     Layout = "~/Views/Shared/_Layout.cshtml";
 }
 
-<head>
-    <link href="~/css/home_index.css" rel="stylesheet" />
-</head>
+<link href="~/css/home_index.css" rel="stylesheet" asp-append-version="true" />
 
-<div class="container my-5">
-    <!-- Banner -->
+<div class="container my-4">
     <div class="jumbotron mb-5">
         <h1 class="display-5 fw-bold">Hệ Thống Quản Lý Bệnh Viện</h1>
         <p class="lead mt-3">Giải pháp quản lý hiện đại - hiệu quả - bảo mật cho bệnh viện.</p>
-        <a class="btn btn-light btn-lg mt-3 shadow-sm" href="#">Đặt lịch khám</a>
+        <a class="btn btn-light btn-lg mt-3 shadow-sm" asp-controller="Appointments" asp-action="Index">Đặt lịch khám</a>
     </div>
 
-    <!-- Feature Grid -->
+    @if (Model != null)
+    {
+        <section class="mb-5" aria-label="Bảng điều khiển vận hành">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                <h2 class="h4 fw-bold mb-0">
+                    <i class="bi bi-speedometer2 text-primary me-2"></i>Tổng quan vận hành thời gian thực
+                </h2>
+                <span class="text-muted small">Cập nhật ngày @DateTime.Today.ToString("dd/MM/yyyy")</span>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-xl-2 col-md-4 col-sm-6">
+                    <div class="card dashboard-card border-start border-primary border-4">
+                        <div class="card-body">
+                            <span class="dashboard-kpi-label">Bệnh nhân</span>
+                            <div class="dashboard-kpi-value text-primary">@Model.TotalPatients.ToString("N0")</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-2 col-md-4 col-sm-6">
+                    <div class="card dashboard-card border-start border-success border-4">
+                        <div class="card-body">
+                            <span class="dashboard-kpi-label">Bác sĩ</span>
+                            <div class="dashboard-kpi-value text-success">@Model.TotalDoctors.ToString("N0")</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-2 col-md-4 col-sm-6">
+                    <div class="card dashboard-card border-start border-info border-4">
+                        <div class="card-body">
+                            <span class="dashboard-kpi-label">Tổng lịch khám</span>
+                            <div class="dashboard-kpi-value text-info">@Model.TotalAppointments.ToString("N0")</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-2 col-md-4 col-sm-6">
+                    <div class="card dashboard-card border-start border-warning border-4">
+                        <div class="card-body">
+                            <span class="dashboard-kpi-label">Khám hôm nay</span>
+                            <div class="dashboard-kpi-value text-warning">@Model.TodayAppointments.ToString("N0")</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-2 col-md-4 col-sm-6">
+                    <div class="card dashboard-card border-start border-secondary border-4">
+                        <div class="card-body">
+                            <span class="dashboard-kpi-label">Doanh thu tháng</span>
+                            <div class="dashboard-kpi-value text-dark">@Model.MonthlyRevenue.ToString("N0") đ</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-2 col-md-4 col-sm-6">
+                    <div class="card dashboard-card border-start border-danger border-4">
+                        <div class="card-body">
+                            <span class="dashboard-kpi-label">Tổng thực thu</span>
+                            <div class="dashboard-kpi-value text-danger">@Model.TotalRevenue.ToString("N0") đ</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-4 mb-4">
+                <div class="col-lg-4">
+                    <div class="card dashboard-card h-100">
+                        <div class="card-body">
+                            <h3 class="h6 fw-bold mb-3">
+                                <i class="bi bi-graph-up-arrow text-success me-2"></i>Doanh thu 6 tháng gần nhất
+                            </h3>
+                            @if (Model.RevenueByMonth != null && Model.RevenueByMonth.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var item in Model.RevenueByMonth)
+                                    {
+                                        <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                                            <span class="fw-semibold">@item.Key</span>
+                                            <span class="badge bg-success-subtle text-success rounded-pill">@item.Value.ToString("N0") đ</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted small mb-0">Chưa có dữ liệu thanh toán trong 6 tháng gần đây.</p>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-4">
+                    <div class="card dashboard-card h-100">
+                        <div class="card-body">
+                            <h3 class="h6 fw-bold mb-3">
+                                <i class="bi bi-building text-danger me-2"></i>Lịch khám theo khoa / phòng
+                            </h3>
+                            @if (Model.AppointmentsByDepartment != null && Model.AppointmentsByDepartment.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var dept in Model.AppointmentsByDepartment)
+                                    {
+                                        <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                                            <span>@dept.Key</span>
+                                            <span class="badge bg-primary rounded-pill">@dept.Value</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted small mb-0">Chưa có thống kê lịch khám theo chuyên khoa.</p>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-4">
+                    <div class="card dashboard-card h-100">
+                        <div class="card-body">
+                            <h3 class="h6 fw-bold mb-3">
+                                <i class="bi bi-people text-primary me-2"></i>Phân bổ bệnh nhân theo giới tính
+                            </h3>
+                            @if (Model.PatientsByGender != null && Model.PatientsByGender.Count > 0)
+                            {
+                                <ul class="list-group list-group-flush">
+                                    @foreach (var gender in Model.PatientsByGender)
+                                    {
+                                        <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                                            <span>@gender.Key</span>
+                                            <span class="badge bg-info text-dark rounded-pill">@gender.Value</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else
+                            {
+                                <p class="text-muted small mb-0">Chưa có dữ liệu giới tính bệnh nhân.</p>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card dashboard-card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h3 class="h6 fw-bold mb-0">
+                            <i class="bi bi-calendar2-week text-warning me-2"></i>Lịch khám gần đây
+                        </h3>
+                        <a asp-controller="Appointments" asp-action="Index" class="btn btn-sm btn-outline-primary mt-0">Xem tất cả</a>
+                    </div>
+                    @if (Model.RecentAppointments != null && Model.RecentAppointments.Count > 0)
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Ngày khám</th>
+                                        <th>Giờ</th>
+                                        <th>Bệnh nhân</th>
+                                        <th>Bác sĩ</th>
+                                        <th>Lý do</th>
+                                        <th>Trạng thái</th>
+                                        <th>Thanh toán</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var appt in Model.RecentAppointments)
+                                    {
+                                        <tr>
+                                            <td>@appt.AppointmentDate.ToString("dd/MM/yyyy")</td>
+                                            <td>@appt.AppointmentTime.ToString(@"hh\:mm")</td>
+                                            <td class="fw-semibold">@appt.PatientName</td>
+                                            <td>@appt.DoctorName</td>
+                                            <td>@appt.Reason</td>
+                                            <td><span class="badge bg-secondary">@appt.Status</span></td>
+                                            <td>
+                                                @if (appt.IsPaid)
+                                                {
+                                                    <span class="badge bg-success">Đã thu</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-warning text-dark">Chưa thu</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="text-muted small mb-0">Chưa có lịch khám nào được ghi nhận.</p>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
     <div class="row g-4">
         @foreach (var feature in new[] {
             new { Icon = "bi-person-lines-fill", Color = "success", Title = "Quản lý bác sĩ", Description = "Cập nhật thông tin bác sĩ, chuyên khoa và lịch làm việc.", Controller = "Doctors", Action = "Index" },
@@ -35,7 +232,7 @@
         })
         {
             <div class="col-lg-4 col-md-6">
-                <div class="card">
+                <div class="card feature-card">
                     <div class="card-body">
                         <div class="icon-circle">
                             <i class="bi @feature.Icon text-@feature.Color"></i>
@@ -49,8 +246,3 @@
         }
     </div>
 </div>
-
-<footer class="text-center">
-    <p class="mb-1">&copy; 2025 Bệnh viện ABC. Mọi quyền được bảo lưu.</p>
-    <small>Email: contact@benhvienabc.vn | Điện thoại: 0123 456 789</small>
-</footer>

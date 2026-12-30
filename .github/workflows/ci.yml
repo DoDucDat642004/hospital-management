@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+      - name: Run anti-slop static gate
+        run: python3 scripts/anti_slop_gate.py .
       - name: Setup .NET 9.0
         uses: actions/setup-dotnet@v4
         with:

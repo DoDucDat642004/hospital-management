@@ -428,6 +428,245 @@ internal static class Program
             });
         }
 
+        await CheckAsync("DashboardService returns zeroed metrics on an empty database", async () =>
+        {
+            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using var emptyDb = new ApplicationDbContext(options);
+            var emptyDashboard = await new DashboardService(emptyDb).GetDashboardDataAsync();
+            AssertEqual(0, emptyDashboard.TotalPatients, "Empty patients");
+            AssertEqual(0, emptyDashboard.TotalDoctors, "Empty doctors");
+            AssertEqual(0, emptyDashboard.TotalAppointments, "Empty appointments");
+            AssertEqual(0, emptyDashboard.TodayAppointments, "Empty today appointments");
+            AssertEqual(0m, emptyDashboard.TotalRevenue, "Empty total revenue");
+            AssertEqual(0m, emptyDashboard.MonthlyRevenue, "Empty monthly revenue");
+            AssertEqual(0, emptyDashboard.RecentAppointments.Count, "Empty recent appointments");
+            AssertEqual(0, emptyDashboard.RevenueByMonth.Count, "Empty revenue by month");
+            AssertEqual(0, emptyDashboard.AppointmentsByDepartment.Count, "Empty department map");
+            AssertEqual(0, emptyDashboard.PatientsByGender.Count, "Empty gender map");
+        });
+
+        await CheckAsync("DashboardService aggregates multi-month EF Core metrics and filters inactive records", async () =>
+        {
+            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using var db = new ApplicationDbContext(options);
+            var dept = new Department { Name = "Cardiology", Description = "Heart care", IsActive = true };
+            var dept2 = new Department { Name = "Neurology", Description = "Brain care", IsActive = true };
+            db.Departments.AddRange(dept, dept2);
+            await db.SaveChangesAsync();
+
+            var patient = new Patient
+            {
+                FirstName = "Nguyen",
+                LastName = "An",
+                Gender = "Male",
+                PhoneNumber = "0901234567",
+                Email = "an@example.com",
+                EmergencyContactName = "Le Binh",
+                EmergencyContactPhone = "0907654321",
+                BloodGroup = "O+",
+                DateOfBirth = new DateTime(1995, 5, 10),
+                IsActive = true
+            };
+            var inactivePatient = new Patient
+            {
+                FirstName = "Old",
+                LastName = "Record",
+                Gender = "Female",
+                PhoneNumber = "0900000000",
+                Email = "old@example.com",
+                EmergencyContactName = "None",
+                EmergencyContactPhone = "0900000001",
+                BloodGroup = "A+",
+                DateOfBirth = new DateTime(1990, 1, 1),
+                IsActive = false
+            };
+            var doctor = new Doctor
+            {
+                FirstName = "Tran",
+                LastName = "Minh",
+                Gender = "Male",
+                PhoneNumber = "0912345678",
+                Email = "dr.minh@example.com",
+                Specialization = "Cardiologist",
+                Qualifications = "MD",
+                Biography = "Senior specialist",
+                DepartmentId = dept.Id,
+                IsActive = true
+            };
+            var inactiveDoctor = new Doctor
+            {
+                FirstName = "Retired",
+                LastName = "Doctor",
+                Gender = "Female",
+                PhoneNumber = "0912340000",
+                Email = "retired@example.com",
+                Specialization = "Neurologist",
+                Qualifications = "MD",
+                Biography = "Inactive",
+                DepartmentId = dept2.Id,
+                IsActive = false
+            };
+            db.Patients.AddRange(patient, inactivePatient);
+            db.Doctors.AddRange(doctor, inactiveDoctor);
+            await db.SaveChangesAsync();
+
+            db.Appointments.AddRange(
+                new Appointment
+                {
+                    PatientId = patient.Id,
+                    DoctorId = doctor.Id,
+                    AppointmentDate = DateTime.Today,
+                    AppointmentTime = new TimeSpan(9, 30, 0),
+                    Reason = "Checkup",
+                    Status = "Scheduled",
+                    IsActive = true
+                },
+                new Appointment
+                {
+                    PatientId = patient.Id,
+                    DoctorId = doctor.Id,
+                    AppointmentDate = DateTime.Today.AddDays(-2),
+                    AppointmentTime = new TimeSpan(14, 0, 0),
+                    Reason = "Cancelled visit",
+                    Status = "Cancelled",
+                    IsActive = false
+                });
+
+            var today = DateTime.Today;
+            var monthStart = new DateTime(today.Year, today.Month, 1);
+            var twoMonthsAgo = monthStart.AddMonths(-2).AddDays(4);
+            var eightMonthsAgo = monthStart.AddMonths(-8).AddDays(2);
+
+            db.Bills.AddRange(
+                new Bill
+                {
+                    PatientId = patient.Id,
+                    BillDate = today,
+                    TotalAmount = 500m,
+                    PaidAmount = 350m,
+                    DueAmount = 150m,
+                    PaymentStatus = "Partial",
+                    PaymentMethod = "Card"
+                },
+                new Bill
+                {
+                    PatientId = patient.Id,
+                    BillDate = twoMonthsAgo,
+                    TotalAmount = 200m,
+                    PaidAmount = 200m,
+                    DueAmount = 0m,
+                    PaymentStatus = "Paid",
+                    PaymentMethod = "Cash"
+                },
+                new Bill
+                {
+                    PatientId = patient.Id,
+                    BillDate = eightMonthsAgo,
+                    TotalAmount = 100m,
+                    PaidAmount = 100m,
+                    DueAmount = 0m,
+                    PaymentStatus = "Paid",
+                    PaymentMethod = "Cash"
+                });
+            await db.SaveChangesAsync();
+
+            var dashboard = await new DashboardService(db).GetDashboardDataAsync();
+            AssertEqual(1, dashboard.TotalPatients, "Active patients counted");
+            AssertEqual(1, dashboard.TotalDoctors, "Active doctors counted");
+            AssertEqual(1, dashboard.TotalAppointments, "Active appointments counted");
+            AssertEqual(1, dashboard.TodayAppointments, "Today appointments counted");
+            AssertEqual(650m, dashboard.TotalRevenue, "All-time paid revenue summed");
+            AssertEqual(350m, dashboard.MonthlyRevenue, "Current month revenue summed");
+            AssertEqual(2, dashboard.RevenueByMonth.Count, "Only 6-month window included in RevenueByMonth");
+            AssertEqual(350m, dashboard.RevenueByMonth[$"{today.Year:D4}-{today.Month:D2}"], "Current month bucket");
+            AssertEqual(200m, dashboard.RevenueByMonth[$"{twoMonthsAgo.Year:D4}-{twoMonthsAgo.Month:D2}"], "Prior month bucket");
+            AssertEqual(1, dashboard.RecentAppointments.Count, "Recent appointments projected");
+            AssertEqual("Nguyen An", dashboard.RecentAppointments[0].PatientName, "Projected patient name");
+            AssertEqual("Tran Minh", dashboard.RecentAppointments[0].DoctorName, "Projected doctor name");
+            AssertEqual(1, dashboard.AppointmentsByDepartment["Cardiology"], "Department breakdown");
+            AssertEqual(1, dashboard.PatientsByGender["Male"], "Gender breakdown");
+        });
+
+        await CheckAsync("DashboardService queries translate to SQL Server GROUP BY and HomeController binds ViewModel", async () =>
+        {
+            var sqlOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlServer("Server=localhost;Database=HospitalSqlTranslationCheck;Trusted_Connection=True;TrustServerCertificate=True")
+                .Options;
+            await using var sqlDb = new ApplicationDbContext(sqlOptions);
+            var sixMonthsAgo = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-5);
+
+            var revSql = sqlDb.Bills
+                .AsNoTracking()
+                .Where(b => b.BillDate >= sixMonthsAgo)
+                .GroupBy(b => new { b.BillDate.Year, b.BillDate.Month })
+                .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(x => x.PaidAmount) })
+                .ToQueryString();
+            AssertTrue(revSql.Contains("GROUP BY", StringComparison.OrdinalIgnoreCase) && revSql.Contains("SUM", StringComparison.OrdinalIgnoreCase),
+                "Monthly revenue query must translate to SQL GROUP BY + SUM");
+
+            var deptSql = sqlDb.Appointments
+                .AsNoTracking()
+                .Where(a => a.IsActive && a.Doctor != null && a.Doctor.Department != null && a.Doctor.Department.Name != null && a.Doctor.Department.Name.Trim() != string.Empty)
+                .GroupBy(a => a.Doctor!.Department!.Name.Trim())
+                .Select(g => new { Department = g.Key, Count = g.Count() })
+                .ToQueryString();
+            AssertTrue(deptSql.Contains("GROUP BY", StringComparison.OrdinalIgnoreCase) && deptSql.Contains("COUNT", StringComparison.OrdinalIgnoreCase),
+                "Department breakdown must translate to SQL GROUP BY + COUNT");
+
+            var memOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using var memDb = new ApplicationDbContext(memOptions);
+            memDb.Patients.Add(new Patient
+            {
+                FirstName = "Le",
+                LastName = "Hoa",
+                Gender = "Female",
+                PhoneNumber = "0909998888",
+                Email = "hoa@example.com",
+                EmergencyContactName = "Le Nam",
+                EmergencyContactPhone = "0901112222",
+                BloodGroup = "B+",
+                DateOfBirth = new DateTime(1998, 8, 20),
+                IsActive = true
+            });
+            await memDb.SaveChangesAsync();
+
+            var anonController = new HomeController(new DashboardService(memDb))
+            {
+                ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+                TempData = new TempDataDictionary(new DefaultHttpContext(), new TestTempDataProvider())
+            };
+            var anonView = (ViewResult)await anonController.Index();
+            AssertTrue(anonView.Model == null, "Anonymous HomeController.Index should render landing view without dashboard model");
+
+            var authContext = new DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(
+                    new System.Security.Claims.ClaimsIdentity(
+                        new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, "admin@hospital.local") },
+                        "TestAuth"))
+            };
+            var authController = new HomeController(new DashboardService(memDb))
+            {
+                ControllerContext = new ControllerContext { HttpContext = authContext },
+                TempData = new TempDataDictionary(authContext, new TestTempDataProvider())
+            };
+            var authView = (ViewResult)await authController.Index();
+            var model = authView.Model as DashboardViewModel;
+            AssertTrue(model != null && model.TotalPatients == 1, "Authenticated HomeController.Index must bind populated DashboardViewModel");
+
+            var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            var indexRazor = File.ReadAllText(Path.Combine(repoRoot, "Views", "Home", "Index.cshtml"));
+            AssertTrue(indexRazor.Contains("@model HospitalManagement.Models.ViewModels.DashboardViewModel"),
+                "Views/Home/Index.cshtml must bind DashboardViewModel");
+            AssertTrue(indexRazor.Contains("Model.TotalRevenue") && indexRazor.Contains("Model.RecentAppointments"),
+                "Views/Home/Index.cshtml must render live dashboard metrics and recent appointments");
+        });
         await SqlServerConcurrencyChecks.RunIfConfiguredAsync(
             CheckAsync,
             (expected, actual, msg) => AssertEqual(expected, actual, msg),

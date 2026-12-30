@@ -5,7 +5,7 @@
 
 @{
     var currentUser = await UserManager.GetUserAsync(User);
-    var avatarUrl = string.IsNullOrEmpty(currentUser?.AvatarUrl) ? Url.Content("~/uploads/avatars/user.png") : currentUser.AvatarUrl;
+    var avatarUrl = string.IsNullOrEmpty(currentUser?.AvatarUrl) ? Url.Content("~/images/default-avatar.png") : currentUser.AvatarUrl;
     var username = currentUser?.UserName ?? "Tài khoản";
 }
 

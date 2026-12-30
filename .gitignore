@@ -16,3 +16,13 @@ appsettings.Local.json
 !.env.*.example
 !.env.*.sample
 !.env.*.template
+
+# Runtime user uploads
+/wwwroot/uploads/*
+!/wwwroot/uploads/avatars/
+/wwwroot/uploads/avatars/*
+!/wwwroot/uploads/avatars/.gitkeep
+
+# Python gate cache
+__pycache__/
+*.py[cod]

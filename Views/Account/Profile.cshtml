@@ -2,7 +2,7 @@
 @{
     ViewData["Title"] = "Thông tin cá nhân";
     var roles = (ViewBag.Roles as IList<string>) ?? new List<string>();
-    var avatarUrl = string.IsNullOrEmpty(Model?.AvatarUrl) ? Url.Content("~/uploads/avatars/user.png") : Url.Content(Model.AvatarUrl);
+    var avatarUrl = string.IsNullOrEmpty(Model?.AvatarUrl) ? Url.Content("~/images/default-avatar.png") : Url.Content(Model.AvatarUrl);
 
 }
 <head>

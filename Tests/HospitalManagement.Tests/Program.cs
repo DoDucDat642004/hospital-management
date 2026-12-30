@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Linq.Expressions;
 using System.Reflection;
 using HospitalManagement.Controllers;
@@ -644,21 +645,28 @@ internal static class Program
             var anonView = (ViewResult)await anonController.Index();
             AssertTrue(anonView.Model == null, "Anonymous HomeController.Index should render landing view without dashboard model");
 
-            var authContext = new DefaultHttpContext
+            async Task<ViewResult> HomeForRole(string? role)
             {
-                User = new System.Security.Claims.ClaimsPrincipal(
-                    new System.Security.Claims.ClaimsIdentity(
-                        new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, "admin@hospital.local") },
-                        "TestAuth"))
-            };
-            var authController = new HomeController(new DashboardService(memDb))
+                var identity = new ClaimsIdentity("TestAuth");
+                identity.AddClaim(new Claim(ClaimTypes.Name, "admin@hospital.local"));
+                if (role != null)
+                    identity.AddClaim(new Claim(ClaimTypes.Role, role));
+                var context = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+                var controller = new HomeController(new DashboardService(memDb))
+                {
+                    ControllerContext = new ControllerContext { HttpContext = context },
+                    TempData = new TempDataDictionary(context, new TestTempDataProvider())
+                };
+                return (ViewResult)await controller.Index();
+            }
+
+            foreach (var role in new string?[] { "Patient", "Doctor", "Staff", null })
             {
-                ControllerContext = new ControllerContext { HttpContext = authContext },
-                TempData = new TempDataDictionary(authContext, new TestTempDataProvider())
-            };
-            var authView = (ViewResult)await authController.Index();
-            var model = authView.Model as DashboardViewModel;
-            AssertTrue(model != null && model.TotalPatients == 1, "Authenticated HomeController.Index must bind populated DashboardViewModel");
+                var view = await HomeForRole(role);
+                AssertTrue(view.Model == null, $"Unexpected hospital dashboard for {role ?? "unassigned"}");
+            }
+            var model = (await HomeForRole("Admin")).Model as DashboardViewModel;
+            AssertTrue(model != null && model.TotalPatients == 1, "Admin should see the hospital dashboard");
 
             var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
             var indexRazor = File.ReadAllText(Path.Combine(repoRoot, "Views", "Home", "Index.cshtml"));

@@ -21,7 +21,7 @@ namespace HospitalManagement.Controllers
                 TempData["AccessDeniedMessage"] = "Bạn không có quyền truy cập vào chức năng này.";
             }
 
-            if (User?.Identity?.IsAuthenticated == true)
+            if (User?.Identity?.IsAuthenticated == true && User.IsInRole("Admin"))
             {
                 var dashboardData = await _dashboardService.GetDashboardDataAsync();
                 return View(dashboardData);
